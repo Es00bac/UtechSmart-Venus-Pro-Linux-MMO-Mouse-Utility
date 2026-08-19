@@ -1,48 +1,47 @@
-#!/bin/bash
-# Build RPM package for Venus Pro Linux utility
-set -e
+#!/usr/bin/env bash
+# Build the Fedora-family RPM using Fedora's native Python dependency names.
+set -euo pipefail
 
-VERSION="1.0.0"
-PKG_NAME="venusprolinux"
-SCRIPT_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
-BUILD_DIR="/tmp/rpmbuild"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# shellcheck source=../lib.sh
+source "${SCRIPT_DIR}/../lib.sh"
 
-echo "Building .rpm package for ${PKG_NAME} v${VERSION}..."
+VERSION="$(venus_resolve_version "${1:-}")"
+venus_prepare_dist
+BUILD_ROOT="$(mktemp -d -t venusprolinux-rpm.XXXXXX)"
+TOPDIR="${BUILD_ROOT}/rpmbuild"
+SOURCE_DIR="${BUILD_ROOT}/${VENUS_PACKAGE_NAME}-${VERSION}"
+trap 'rm -rf "${BUILD_ROOT}"' EXIT
 
-# Create rpmbuild directory structure
-mkdir -p ${BUILD_DIR}/{BUILD,RPMS,SOURCES,SPECS,SRPMS}
+mkdir -p "${TOPDIR}"/{BUILD,BUILDROOT,RPMS,SOURCES,SPECS,SRPMS} \
+    "${SOURCE_DIR}/packaging/linux" "${SOURCE_DIR}/docs"
+install -m644 \
+    "${VENUS_REPO_ROOT}/venus_gui.py" \
+    "${VENUS_REPO_ROOT}/venus_protocol.py" \
+    "${VENUS_REPO_ROOT}/holtek_protocol.py" \
+    "${VENUS_REPO_ROOT}/device_driver.py" \
+    "${VENUS_REPO_ROOT}/staging_manager.py" \
+    "${VENUS_REPO_ROOT}/transaction_controller.py" \
+    "${VENUS_REPO_ROOT}/mouseimg.png" \
+    "${VENUS_REPO_ROOT}/icon.png" \
+    "${VENUS_REPO_ROOT}/${VENUS_APP_ID}.appdata.xml" \
+    "${VENUS_REPO_ROOT}/README.md" \
+    "${VENUS_REPO_ROOT}/PROTOCOL.md" \
+    "${VENUS_REPO_ROOT}/LICENSE" \
+    "${SOURCE_DIR}/"
+install -m644 "${VENUS_REPO_ROOT}/docs/MACRO_EDITOR.md" "${SOURCE_DIR}/docs/"
+install -m644 "${VENUS_REPO_ROOT}/packaging/linux/${VENUS_APP_ID}.desktop" \
+    "${VENUS_REPO_ROOT}/packaging/linux/99-venus-pro.rules" \
+    "${SOURCE_DIR}/packaging/linux/"
+install -m755 "${VENUS_REPO_ROOT}/packaging/linux/venusprolinux" \
+    "${SOURCE_DIR}/packaging/linux/venusprolinux"
 
-# Create source tarball
-TARBALL_DIR="/tmp/${PKG_NAME}-${VERSION}"
-rm -rf "${TARBALL_DIR}"
-mkdir -p "${TARBALL_DIR}"
+tar -C "${BUILD_ROOT}" -czf \
+    "${TOPDIR}/SOURCES/${VENUS_PACKAGE_NAME}-${VERSION}.tar.gz" \
+    "${VENUS_PACKAGE_NAME}-${VERSION}"
+install -m644 "${SCRIPT_DIR}/venusprolinux.spec" "${TOPDIR}/SPECS/"
 
-cp "${SCRIPT_DIR}/venus_gui.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/venus_protocol.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/holtek_protocol.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/device_driver.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/staging_manager.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/transaction_controller.py" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/mouseimg.png" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/icon.png" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/packaging/linux/venusprolinux.desktop" \
-    "${TARBALL_DIR}/venusprolinux.desktop"
-cp "${SCRIPT_DIR}/packaging/linux/99-venus-pro.rules" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/com.github.es00bac.venusprolinux.appdata.xml" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/README.md" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/PROTOCOL.md" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/docs/MACRO_EDITOR.md" "${TARBALL_DIR}/"
-cp "${SCRIPT_DIR}/LICENSE" "${TARBALL_DIR}/"
+rpmbuild --define "_topdir ${TOPDIR}" --define "venus_version ${VERSION}" \
+    -bb "${TOPDIR}/SPECS/venusprolinux.spec"
 
-cd /tmp && tar -czf "${BUILD_DIR}/SOURCES/${PKG_NAME}-${VERSION}.tar.gz" "${PKG_NAME}-${VERSION}"
-
-# Copy spec file
-cp "${SCRIPT_DIR}/packaging/rpm/venusprolinux.spec" "${BUILD_DIR}/SPECS/"
-
-# Build the RPM
-rpmbuild --define "_topdir ${BUILD_DIR}" -bb "${BUILD_DIR}/SPECS/venusprolinux.spec"
-
-# Copy the result
-cp ${BUILD_DIR}/RPMS/noarch/*.rpm "${SCRIPT_DIR}/packaging/rpm/"
-
-echo "Package created in packaging/rpm/"
+find "${TOPDIR}/RPMS" -type f -name '*.rpm' -exec cp -v {} "${VENUS_DIST_DIR}/" \;
