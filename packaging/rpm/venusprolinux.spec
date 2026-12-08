@@ -1,4 +1,4 @@
-%{!?venus_version:%global venus_version 0.4.1}
+%{!?venus_version:%global venus_version 0.4.2}
 %global app_id com.github.es00bac.venusprolinux
 
 Name:           venusprolinux
@@ -62,6 +62,9 @@ install -m644 packaging/linux/70-venus-pro.rules \
 %{_udevrulesdir}/70-venus-pro.rules
 
 %changelog
+* Tue Dec 08 2026 Es00bac <es00bac@github.com> - 0.4.2-1
+- Read and assign Profile Up, Profile Down, and modifier-key bindings on the wired Holtek Venus MMO.
+
 * Sat Oct 17 2026 Es00bac <es00bac@github.com> - 0.4.1-1
 - Install the udev rule as 70-venus-pro.rules so desktop users get access.
 

@@ -53,6 +53,15 @@
     <name>Es00bac</name>
   </developer>
   <releases>
+    <release version="0.4.2" date="2026-12-08">
+      <description>
+        <p>Fixes button configuration for the wired Holtek Venus MMO (04d9:fc55).</p>
+        <ul>
+          <li>Profile Up and Profile Down display correctly and can be assigned to buttons.</li>
+          <li>Keyboard bindings with modifiers can be read and assigned in both interfaces.</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.4.1" date="2026-10-17">
       <description>
         <p>Fixes non-root access to the mouse.</p>

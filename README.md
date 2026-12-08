@@ -26,10 +26,10 @@ Download the package for your distribution from the
 
 The native packages install the udev access rule automatically. Flatpak and
 AppImage cannot install host udev rules. Download and install the reviewed
-v0.4.1 rule once, then reconnect the mouse or receiver:
+v0.4.2 rule once, then reconnect the mouse or receiver:
 
 ```bash
-curl -fL -o 70-venus-pro.rules https://raw.githubusercontent.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility/v0.4.1/packaging/linux/70-venus-pro.rules
+curl -fL -o 70-venus-pro.rules https://raw.githubusercontent.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility/v0.4.2/packaging/linux/70-venus-pro.rules
 sudo install -Dm644 70-venus-pro.rules /etc/udev/rules.d/70-venus-pro.rules
 sudo udevadm control --reload-rules
 ```
@@ -45,8 +45,8 @@ flatpak run com.github.es00bac.venusprolinux
 Install the release package, which pacman manages like any other:
 
 ```bash
-curl -fLO https://github.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility/releases/download/v0.4.1/venusprolinux-0.4.1-1-any.pkg.tar.zst
-sudo pacman -U venusprolinux-0.4.1-1-any.pkg.tar.zst
+curl -fLO https://github.com/Es00bac/UtechSmart-Venus-Pro-Linux-MMO-Mouse-Utility/releases/download/v0.4.2/venusprolinux-0.4.2-1-any.pkg.tar.zst
+sudo pacman -U venusprolinux-0.4.2-1-any.pkg.tar.zst
 ```
 
 The `venusprolinux-git` package on the AUR is out of date and fails with
