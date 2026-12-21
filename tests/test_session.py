@@ -215,6 +215,58 @@ class SessionTests(unittest.TestCase):
                                 *vp.build_rgb_packets(10, 20, 30, vp.RGB_MODE_BREATHING,
                                                       60, effect_speed=5)])
 
+    def test_holtek_rgb_apply_sends_corrected_lighting_record(self):
+        self.session.device_path = b"/dev/fake"
+        self.session.device_type = "holtek"
+        self.session.holtek_profile = 2
+
+        device = mock.Mock()
+        state = vs.RgbState(204, 85, 0, 4, 5, 8, 3)
+
+        with mock.patch.object(hp, "HoltekDevice", return_value=device), \
+                mock.patch.object(self.session, "holtek_reconnect") as reconnect, \
+                mock.patch.object(vs.time, "sleep"):
+            self.session.apply_rgb(state, "Flashing")
+
+        device.open.assert_called_once()
+        device.enter_write_mode.assert_called_once()
+        device.send_feature.assert_called_once()
+
+        packet = device.send_feature.call_args.args[0]
+        self.assertEqual(packet[2:5], bytes.fromhex("58 04 08"))
+        self.assertEqual(packet[8:16],
+                         bytes.fromhex("80 cc 55 00 04 01 03 05"))
+
+        device.commit_writes.assert_called_once_with(categories=0x08)
+        device.close.assert_called_once()
+        reconnect.assert_called_once()
+
+    def test_holtek_rgb_state_round_trip(self):
+        state = vs.RgbState(204, 85, 0, 4, 5, 8, 3)
+        restored = vs.RgbState.from_dict(state.to_dict())
+        self.assertEqual(restored, state)
+        self.assertEqual(restored.mode, 4)
+        self.assertEqual(restored.color_source, 3)
+
+    def test_rgb_state_legacy_settings_default_color_source(self):
+        state = vs.RgbState.from_dict({
+            "r": 10, "g": 20, "b": 30,
+            "mode": vp.RGB_MODE_STEADY,
+            "brightness": 100, "speed": 3,
+        })
+        self.assertEqual(state.color_source, 1)
+        self.assertEqual(state.brightness, 100)
+        self.assertEqual(state.speed, 3)
+
+    def test_areson_rejects_holtek_flashing_mode(self):
+        self.session.device_path = b"/dev/fake"
+        state = vs.RgbState(255, 0, 0, 4, 5, 8, 1)
+        with mock.patch.object(vs.dd, "create_device") as create:
+            with self.assertRaisesRegex(
+                    vs.SessionError, "Unsupported lighting mode"):
+                self.session.apply_rgb(state, "Flashing")
+            create.assert_not_called()
+
     def test_battery_led_updates_once_per_step_and_restores_manual_lighting(self):
         self.session.device_path = b"/dev/fake"
         manual = vs.RgbState(1, 2, 3, vp.RGB_MODE_STEADY, 100, 3)

@@ -75,6 +75,21 @@ Item {
                     }
                 }
                 Tk.PropertyRow {
+                    label: "Color source"
+                    visible: page.lighting.showColorSource
+                    Tk.Flex {
+                        direction: Tk.Flex.Row
+                        Tk.ComboBox {
+                            objectName: "colorSourceCombo"
+                            model: page.options.rgbColorSources
+                            textRole: "name"
+                            implicitWidth: 220
+                            currentIndex: page.indexOfField(page.options.rgbColorSources, "value", page.lighting.colorSource)
+                            onActivated: function(i) { venusBackend.setRgbColorSource(page.options.rgbColorSources[i].value) }
+                        }
+                    }
+                }
+                Tk.PropertyRow {
                     label: page.lighting.brightnessLabel
                     Tk.Flex { direction: Tk.Flex.Row; align: Tk.Flex.Center
                     Tk.Slider {
@@ -95,7 +110,7 @@ Item {
                         value: page.lighting.speed
                         from: page.lighting.speedMin; to: page.lighting.speedMax
                         implicitWidth: 80
-                        tooltip: "Areson animation speed: 1 is fastest and 5 is slowest. Holtek exposes a raw per-profile speed byte."
+                        tooltip: "Areson animation speed: 1 is fastest and 5 is slowest. Holtek animation speed: 1 is slowest and 8 is fastest."
                         onValueModified: function(v) { venusBackend.setRgbSpeed(v) }
                     }
                 }

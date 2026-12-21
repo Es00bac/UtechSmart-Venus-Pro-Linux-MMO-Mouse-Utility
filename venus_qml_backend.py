@@ -299,7 +299,11 @@ class VenusBackend(QtCore.QObject):
                           for name, code in sorted(vp.MEDIA_KEY_CODES.items())],
             "dpiFunctions": [{"name": name, "value": value} for name, value in session.dpi_functions],
             "macroModes": [{"name": name, "value": value} for name, value in vs.MACRO_REPEAT_MODES],
-            "rgbModes": [{"name": name, "value": value} for name, value in vs.RGB_MODES],
+            "rgbModes": [{"name": name, "value": value}
+                         for name, value in (
+                             vs.RGB_MODES_HOLTEK if holtek else vs.RGB_MODES)],
+            "rgbColorSources": [{"name": name, "value": value}
+                                for name, value in vs.RGB_COLOR_SOURCES_HOLTEK],
             "pollingRates": vs.POLLING_RATES,
             "quickPicks": [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in vp.RGB_QUICK_PICKS],
             "manualChoices": [{"label": label, "kind": kind, "code": code}
@@ -952,18 +956,21 @@ class VenusBackend(QtCore.QObject):
         holtek = self.session.is_holtek
         rgb = self._rgb
         animated = rgb.mode in (vp.RGB_MODE_BREATHING, vp.RGB_MODE_NEON)
-        mode_name = next((name for name, value in vs.RGB_MODES if value == rgb.mode), "Steady")
+        modes = vs.RGB_MODES_HOLTEK if holtek else vs.RGB_MODES
+        mode_name = next((name for name, value in modes if value == rgb.mode), "Unknown")
         return {
             "r": rgb.r, "g": rgb.g, "b": rgb.b, "hex": f"#{rgb.r:02x}{rgb.g:02x}{rgb.b:02x}",
             "mode": rgb.mode, "modeName": mode_name,
-            "brightness": rgb.brightness, "brightnessMax": 0xFF if holtek else 100,
-            "brightnessSuffix": " raw" if holtek else "%",
-            "brightnessLabel": "Brightness (raw)" if holtek else "Brightness",
+            "colorSource": rgb.color_source,
+            "showColorSource": holtek,
+            "brightness": rgb.brightness, "brightnessMax": 5 if holtek else 100,
+            "brightnessSuffix": "/5" if holtek else "%",
+            "brightnessLabel": "Brightness",
             "speed": rgb.speed,
-            "speedMin": 0 if holtek else vp.RGB_EFFECT_SPEED_MIN,
-            "speedMax": 0xFF if holtek else vp.RGB_EFFECT_SPEED_MAX,
+            "speedMin": 1 if holtek else vp.RGB_EFFECT_SPEED_MIN,
+            "speedMax": 8 if holtek else vp.RGB_EFFECT_SPEED_MAX,
             "showSpeed": holtek or animated,
-            "speedLabel": "Effect speed (raw)" if holtek else "Effect speed (1 fast – 5 slow)",
+            "speedLabel": "Effect speed (1 slow – 8 fast)" if holtek else "Effect speed (1 fast – 5 slow)",
             "batteryLedEnabled": self.session.battery_led_enabled,
             "batteryLedSupported": self.session.battery_led_supported,
         }
@@ -971,13 +978,20 @@ class VenusBackend(QtCore.QObject):
     @QtCore.pyqtSlot(QtGui.QColor)
     def setRgbColor(self, color: QtGui.QColor) -> None:  # noqa: N802
         self._rgb = vs.RgbState(color.red(), color.green(), color.blue(),
-                                self._rgb.mode, self._rgb.brightness, self._rgb.speed)
+                                self._rgb.mode, self._rgb.brightness, self._rgb.speed,
+                                self._rgb.color_source)
         self.lightingChanged.emit()
 
     @QtCore.pyqtSlot(int)
     def setRgbMode(self, mode: int) -> None:  # noqa: N802
         self._rgb.mode = int(mode)
         self.lightingChanged.emit()
+
+    @QtCore.pyqtSlot(int)
+    def setRgbColorSource(self, value: int) -> None:
+        if self.session.is_holtek and value in (1, 2, 3):
+            self._rgb.color_source = int(value)
+            self.lightingChanged.emit()
 
     @QtCore.pyqtSlot(int)
     def setRgbBrightness(self, value: int) -> None:  # noqa: N802
