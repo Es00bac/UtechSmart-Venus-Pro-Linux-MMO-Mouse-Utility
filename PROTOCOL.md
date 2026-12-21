@@ -427,8 +427,14 @@ apply to it. See `holtek_protocol.py` for the complete implemented map.
 
 Confirmed Holtek profile data represented by the UI now includes:
 
-- the active profile at `0x003d` and five profile bases;
-- 1–10 DPI entries per profile, with `[count, 00, current_index, 00]` headers;
+- the active profile index at `0x002c` (zero-based, 0–4);
+- five profile bases, with the current DPI stage stored at
+  offset `+2` in each profile header;
+- software profile activation by writing `[profile_index, 0x00]`
+  to `0x002c`, sending F1 enter-write and exit-write commands,
+  and resetting the device;
+- the purpose of `0x003d` remains unverified.
+- - 1–10 DPI entries per profile, with `[count, 00, current_index, 00]` headers;
 - six-byte DPI entries `[01, raw_dpi, color_index, 00, 00, 00]`, where one raw
   unit is 200 DPI;
 - per-profile lighting records `[80, R, G, B, mode, brightness, speed, 03]`;
