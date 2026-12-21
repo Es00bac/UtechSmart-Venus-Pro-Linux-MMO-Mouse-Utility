@@ -2119,9 +2119,38 @@ class MainWindow(QtWidgets.QMainWindow):
         self.battery_timer = QtCore.QTimer(self)
         self.battery_timer.setInterval(60_000)
         self.battery_timer.timeout.connect(self._request_battery_refresh)
-        self.battery_timer.start()
         self.battery_led_tray_action: QtGui.QAction | None = None
 
+    def _update_battery_tray(self) -> None:
+        """Enable battery monitoring only for supported hardware."""
+        supported = (
+            self.device_type == "venus_pro" and
+            self.device_path is not None
+        )
+
+        if supported:
+            if self.tray_icon is None:
+                self._create_battery_tray()
+            elif QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
+                self.tray_icon.show()
+        elif self.tray_icon is not None:
+            self.tray_icon.hide()
+
+        visible = bool(
+            self.tray_icon and self.tray_icon.isVisible()
+        )
+
+        if supported and (visible or self.battery_led_enabled):
+            self.battery_timer.start()
+        else:
+            self.battery_timer.stop()
+
+        app = QtWidgets.QApplication.instance()
+        if app:
+            app.setQuitOnLastWindowClosed(not visible)
+
+    def _create_battery_tray(self) -> None:
+        """Create the battery tray for supported hardware."""
         if not QtWidgets.QSystemTrayIcon.isSystemTrayAvailable():
             self._log("Tray: This desktop session does not expose a system tray.")
             self._sync_battery_led_controls()
@@ -2146,10 +2175,6 @@ class MainWindow(QtWidgets.QMainWindow):
         self.tray_icon.activated.connect(self._tray_activated)
         self.tray_icon.show()
         self._sync_battery_led_controls()
-
-        app = QtWidgets.QApplication.instance()
-        if app:
-            app.setQuitOnLastWindowClosed(False)
 
     def _sync_battery_led_controls(self) -> None:
         supported = self.device_type == "venus_pro"
@@ -2189,6 +2214,7 @@ class MainWindow(QtWidgets.QMainWindow):
 
         self._save_app_settings()
         self._sync_battery_led_controls()
+        self._update_battery_tray()
         if enabled:
             self._request_battery_refresh()
         elif was_enabled and restore:
@@ -2278,7 +2304,12 @@ class MainWindow(QtWidgets.QMainWindow):
         super().closeEvent(event)
 
     def _request_battery_refresh(self) -> None:
-        if not self.tray_icon and not self.battery_led_enabled:
+        if self._quitting:
+            return
+        if self.device_type != "venus_pro" or self.device_path is None:
+            return
+        if not self.battery_led_enabled and not (
+                self.tray_icon and self.tray_icon.isVisible()):
             return
         if self.device_type != "venus_pro" or self.device_path is None:
             if self.tray_icon:
@@ -2296,6 +2327,10 @@ class MainWindow(QtWidgets.QMainWindow):
         self._battery_thread.start()
 
     def _battery_query_finished(self, status: object, error: str) -> None:
+        if self._quitting:
+            return
+        if self.device_type != "venus_pro" or self.device_path is None:
+            return
         if isinstance(status, vp.BatteryStatus):
             connection = "USB cable" if status.cable_connected else "wireless"
             current = (status.level, status.cable_connected)
@@ -2396,6 +2431,7 @@ class MainWindow(QtWidgets.QMainWindow):
             if new_type != self.device_type:
                 self._log(f"Connect: Device type changed: {self.device_type} -> {new_type}")
             self.device_type = new_type
+            self._update_battery_tray()
             self.active_button_profiles = dd.get_button_profiles(self.device_type)
             self._last_battery_led_level = None
             self._last_battery_status = None
@@ -2434,7 +2470,8 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._log("Connect: No devices found.")
             self.status_label.setText("No device found")
-            self._request_battery_refresh()
+            self.device_path = None
+            self._update_battery_tray()
 
     def _auto_connect(self) -> None:
         """Legacy function - handled by _refresh_and_connect now."""
