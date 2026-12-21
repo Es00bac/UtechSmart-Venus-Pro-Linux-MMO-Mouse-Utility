@@ -51,6 +51,7 @@ MOUSE_VALUE_ACTIONS = {value: name for name, value in MOUSE_ACTION_VALUES.items(
 
 # Keys offered by the "special key" picker (those without a text glyph).
 SPECIAL_KEY_NAMES = [name for name in (
+    "Tab",
     "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22",
     "F23", "F24", "PrintScreen", "ScrollLock", "Pause", "Insert", "Home",
     "PageUp", "Delete", "End", "PageDown", "NumLock", "Menu",
