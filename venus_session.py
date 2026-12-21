@@ -71,6 +71,15 @@ DPI_FUNCTIONS_ARESON = [("DPI Loop", 0x01), ("DPI +", 0x02), ("DPI -", 0x03)]
 DPI_FUNCTIONS_HOLTEK = [("DPI +", 0x02), ("DPI -", 0x03)]
 RGB_MODES = [("Off", vp.RGB_MODE_OFF), ("Steady", vp.RGB_MODE_STEADY),
              ("Breathing", vp.RGB_MODE_BREATHING), ("Neon", vp.RGB_MODE_NEON)]
+RGB_MODES_HOLTEK = [
+    ("Off", 0), ("Steady", 1), ("Breathing", 2),
+    ("Rainbow", 3), ("Flashing", 4),
+]
+RGB_COLOR_SOURCES_HOLTEK = [
+    ("Custom RGB", 1),
+    ("Fixed color (experimental)", 2),
+    ("Seven-color cycle", 3),
+]
 POLLING_RATES = sorted(vp.POLLING_RATE_PAYLOADS)
 MACRO_SLOT_COUNT = 16
 
@@ -100,10 +109,12 @@ class RgbState:
     mode: int = vp.RGB_MODE_STEADY
     brightness: int = 100
     speed: int = vp.RGB_EFFECT_SPEED_DEFAULT
+    color_source: int = 1
 
     def to_dict(self) -> dict[str, int]:
         return {"r": self.r, "g": self.g, "b": self.b, "mode": self.mode,
-                "brightness": self.brightness, "speed": self.speed}
+                "brightness": self.brightness, "speed": self.speed,
+                "color_source": self.color_source}
 
     @classmethod
     def from_dict(cls, data: dict) -> "RgbState":
@@ -111,9 +122,10 @@ class RgbState:
             r=max(0, min(255, int(data.get("r", 255)))),
             g=max(0, min(255, int(data.get("g", 0)))),
             b=max(0, min(255, int(data.get("b", 255)))),
-            mode=max(0, min(3, int(data.get("mode", vp.RGB_MODE_STEADY)))),
+            mode=max(0, min(4, int(data.get("mode", vp.RGB_MODE_STEADY)))),
             brightness=max(0, min(255, int(data.get("brightness", 100)))),
             speed=max(0, min(255, int(data.get("speed", vp.RGB_EFFECT_SPEED_DEFAULT)))),
+            color_source=max(1, min(3, int(data.get("color_source", 1)))),
         )
 
 
@@ -639,8 +651,10 @@ class VenusSession:
         if led:
             config.rgb = RgbState(
                 r=led.get("r", 0), g=led.get("g", 0), b=led.get("b", 0),
-                mode=led.get("mode", 3), brightness=led.get("brightness", 5),
-                speed=led.get("speed", 1))
+                mode=led.get("mode", 2),
+                brightness=max(0, min(5, led.get("brightness", 5))),
+                speed=max(1, min(8, led.get("speed", 4))),
+                color_source=max(1, min(3, led.get("color_source", 1))))
             self.log(f"  LED: #{config.rgb.r:02x}{config.rgb.g:02x}{config.rgb.b:02x} "
                      f"mode={config.rgb.mode} brightness={config.rgb.brightness} "
                      f"speed={config.rgb.speed}")
@@ -877,6 +891,9 @@ class VenusSession:
     def apply_rgb(self, state: RgbState, mode_name: str = "",
                   progress: Callable[[str], None] | None = None) -> None:
         self.require_device()
+        modes = RGB_MODES_HOLTEK if self.is_holtek else RGB_MODES
+        if state.mode not in {value for _, value in modes}:
+            raise SessionError(f"Unsupported lighting mode: {state.mode}")
         if self.is_holtek:
             self._apply_rgb_holtek(state, mode_name, progress or (lambda _t: None))
             return
@@ -898,7 +915,8 @@ class VenusSession:
             device.enter_write_mode()
             for packet in hp.build_led_packets(state.r, state.g, state.b, state.mode,
                                                state.brightness, state.speed,
-                                               profile=self.holtek_profile):
+                                               profile=self.holtek_profile,
+                                               color_source=state.color_source):
                 device.send_feature(packet)
                 time.sleep(0.008)
             progress("Restarting device, please wait...")

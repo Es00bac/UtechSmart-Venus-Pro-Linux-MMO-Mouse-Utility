@@ -121,12 +121,12 @@ class MainWindow(QtWidgets.QMainWindow):
         super().__init__()
         self.setWindowTitle("Venus Pro Config")
         self.resize(1400, 850)
-        
+
         # Set Application Icon
         icon_path = Path(__file__).parent / "icon.png"
         if icon_path.exists():
             self.setWindowIcon(QtGui.QIcon(str(icon_path)))
-        
+
         # Identity for Taskbar
         app = QtWidgets.QApplication.instance()
         if app:
@@ -1760,14 +1760,14 @@ class MainWindow(QtWidgets.QMainWindow):
         brightness_layout.addWidget(self.rgb_brightness, stretch=1)
         brightness_layout.addWidget(self.rgb_brightness_label)
 
-        self.rgb_speed_label = QtWidgets.QLabel("Effect speed (raw):")
+        self.rgb_speed_label = QtWidgets.QLabel("Effect speed:")
         self.rgb_speed = QtWidgets.QSpinBox()
         self.rgb_speed.setRange(
             vp.RGB_EFFECT_SPEED_MIN, vp.RGB_EFFECT_SPEED_MAX)
         self.rgb_speed.setValue(vp.RGB_EFFECT_SPEED_DEFAULT)
         self.rgb_speed.setToolTip(
             "Areson animation speed: 1 is fastest and 5 is slowest. "
-            "Holtek exposes a raw per-profile speed byte.")
+            "Holtek animation speed: 1 is slowest and 8 is fastest.")
         self.rgb_speed_label.setVisible(False)
         self.rgb_speed.setVisible(False)
         self.rgb_mode.currentIndexChanged.connect(
@@ -1797,6 +1797,16 @@ class MainWindow(QtWidgets.QMainWindow):
 
         form_layout.addRow("Color:", self.rgb_color_button)
         form_layout.addRow("Mode:", self.rgb_mode)
+
+        self.rgb_color_source = QtWidgets.QComboBox()
+        self.rgb_color_source.addItem("Custom RGB", 1)
+        self.rgb_color_source.addItem("Fixed color (experimental)", 2)
+        self.rgb_color_source.addItem("Seven-color cycle", 3)
+        self.rgb_color_source_label = QtWidgets.QLabel("Color source:")
+        form_layout.addRow(
+            self.rgb_color_source_label, self.rgb_color_source)
+        self.rgb_color_source_label.setVisible(False)
+        self.rgb_color_source.setVisible(False)
         self.rgb_brightness_form_label = QtWidgets.QLabel("Brightness:")
         form_layout.addRow(self.rgb_brightness_form_label, brightness_layout)
         form_layout.addRow(self.rgb_speed_label, self.rgb_speed)
@@ -1813,7 +1823,7 @@ class MainWindow(QtWidgets.QMainWindow):
         return widget
 
     def _update_rgb_brightness_label(self, value: int) -> None:
-        suffix = " raw" if self.device_type == "holtek" else "%"
+        suffix = "/5" if self.device_type == "holtek" else "%"
         self.rgb_brightness_label.setText(f"{value}{suffix}")
 
     def _set_custom_color(self, color: QtGui.QColor) -> None:
@@ -1852,7 +1862,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.rgb_speed_label.setVisible(is_holtek or animated)
         self.rgb_speed.setVisible(is_holtek or animated)
         self.rgb_speed_label.setText(
-            "Effect speed (raw):" if is_holtek else
+            "Effect speed (1 slow–8 fast):" if is_holtek else
             "Effect speed (1 fast–5 slow):")
 
 
@@ -2543,12 +2553,34 @@ class MainWindow(QtWidgets.QMainWindow):
         self.reset_button.setToolTip(
             "The Holtek factory-reset sequence is not confirmed." if is_holtek else "")
 
+        previous_mode = self.rgb_mode.currentText()
+        self.rgb_mode.blockSignals(True)
+        self.rgb_mode.clear()
+
+        if is_holtek:
+            self.rgb_mode.addItem("Off", 0)
+            self.rgb_mode.addItem("Steady", 1)
+            self.rgb_mode.addItem("Breathing", 2)
+            self.rgb_mode.addItem("Rainbow", 3)
+            self.rgb_mode.addItem("Flashing", 4)
+        else:
+            self.rgb_mode.addItem("Off", vp.RGB_MODE_OFF)
+            self.rgb_mode.addItem("Steady", vp.RGB_MODE_STEADY)
+            self.rgb_mode.addItem("Breathing", vp.RGB_MODE_BREATHING)
+            self.rgb_mode.addItem("Neon", vp.RGB_MODE_NEON)
+
+        index = self.rgb_mode.findText(previous_mode)
+        self.rgb_mode.setCurrentIndex(index if index >= 0 else 1)
+        self.rgb_mode.blockSignals(False)
+
+        self.rgb_color_source_label.setVisible(is_holtek)
+        self.rgb_color_source.setVisible(is_holtek)
+
         self.rgb_speed.setRange(
-            0 if is_holtek else vp.RGB_EFFECT_SPEED_MIN,
-            0xFF if is_holtek else vp.RGB_EFFECT_SPEED_MAX)
-        self.rgb_brightness.setMaximum(0xFF if is_holtek else 100)
-        self.rgb_brightness_form_label.setText(
-            "Brightness (raw):" if is_holtek else "Brightness:")
+            1 if is_holtek else vp.RGB_EFFECT_SPEED_MIN,
+            8 if is_holtek else vp.RGB_EFFECT_SPEED_MAX)
+        self.rgb_brightness.setMaximum(5 if is_holtek else 100)
+        self.rgb_brightness_form_label.setText("Brightness:")
         self._update_rgb_brightness_label(self.rgb_brightness.value())
         self._update_rgb_effect_controls()
 
@@ -3257,7 +3289,9 @@ class MainWindow(QtWidgets.QMainWindow):
             device.enter_write_mode()
             profile = self.holtek_profile
             packets = hp.build_led_packets(
-                r, g, b, mode, brightness, speed, profile=profile)
+                r, g, b, mode, brightness, speed,
+                profile=profile,
+                color_source=self.rgb_color_source.currentData())
             for pkt in packets:
                 device.send_feature(pkt)
                 time.sleep(0.008)
@@ -3761,6 +3795,11 @@ class MainWindow(QtWidgets.QMainWindow):
                     self.rgb_mode.setCurrentIndex(mode_index)
                 self.rgb_brightness.setValue(brightness)
                 self.rgb_speed.setValue(speed)
+                source = led.get("color_source", 1)
+                source = 1 if source <= 1 else min(source, 3)
+                index = self.rgb_color_source.findData(source)
+                if index >= 0:
+                    self.rgb_color_source.setCurrentIndex(index)
 
             # Log raw data for debugging
             dpi_raw = config.get('dpi_raw', b'')

@@ -431,8 +431,9 @@ Confirmed Holtek profile data represented by the UI now includes:
 - 1–10 DPI entries per profile, with `[count, 00, current_index, 00]` headers;
 - six-byte DPI entries `[01, raw_dpi, color_index, 00, 00, 00]`, where one raw
   unit is 200 DPI;
-- per-profile lighting records `[80, R, G, B, mode, brightness, speed, 03]`;
-- physical Profile Switch (`8d`), DPI Up (`8a`), and DPI Down (`89`) button
+- per-profile lighting records at `0x0448 + profile * 8`, with format
+  `[flags, R, G, B, mode, delay, color_source, brightness]`;
+  - physical Profile Switch (`8d`), DPI Up (`8a`), and DPI Down (`89`) button
   actions;
 - Profile Up (`94`) and Profile Down (`95`) actions;
 - keyboard records `[90, 00, usage, 00]` for a single key and
@@ -451,9 +452,48 @@ the application does not expose those yet. These records match issue #27's
 factory-programmed mouse. **Vendor binary; field report**
 
 When editing Holtek DPI, the application preserves the read color indices and
-current stage instead of zeroing both fields. Effect speed is exposed as a raw
-byte because its storage location is known but its user-facing scale is
-firmware-defined. **Binary, live implementation history**
+current stage instead of zeroing both fields.
+
+### Holtek lighting records
+
+The following layout was established through controlled writes, memory
+readback, and observation of physical lighting behavior on wired Holtek
+hardware.
+
+| Offset | Field | Observed behavior |
+|---|---|---|
+| 0 | Flags | `0x80` selects custom lighting; `0x00` produced color cycling |
+| 1 | Red | 0–255 |
+| 2 | Green | 0–255 |
+| 3 | Blue | 0–255 |
+| 4 | Mode | 0=Off, 1=Steady, 2=Breathing, 3=Rainbow, 4=Flashing |
+| 5 | Animation delay | Higher values produce slower animation |
+| 6 | Color source | 0/1=custom RGB, 2=fixed red in testing, 3–8=color cycling in tested modes |
+| 7 | Brightness | 0=off; 1–5 provide increasing brightness in testing |
+
+Flashing-mode timing measurements:
+
+| Raw delay | Approximate period |
+|---|---|
+| 0–1 | 205 ms |
+| 3 | 382 ms |
+| 5 | 463 ms |
+| 6 | 514 ms |
+| 7 | 617 ms |
+| 8 | 669 ms |
+| 9–20 (sampled values) | 663–667 ms |
+
+The UI exposes animation speed from 1 (slowest) to 8 (fastest),
+encoded as `delay = 9 - speed`.
+
+Brightness is exposed as 0–5. Higher tested values did not produce
+a discernible increase beyond level 5.
+
+The complete flag bitfield and color-source enumeration remain
+unconfirmed. The application uses `0x80` for custom lighting and
+exposes representative color-source values 1, 2, and 3.
+
+**Live hardware; controlled memory writes and readback**
 
 ## Protocol-to-UI coverage
 

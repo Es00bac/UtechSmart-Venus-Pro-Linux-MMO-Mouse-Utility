@@ -93,5 +93,85 @@ class HoltekProtocolTests(unittest.TestCase):
         self.assertEqual(profile["current_stage"], 2)
 
 
+    def test_led_packet_layout(self):
+        packets = hp.build_led_packets(
+            204, 85, 0, mode=2, brightness=5,
+            speed=1, profile=2, color_source=1)
+
+        self.assertEqual(len(packets), 1)
+        packet = packets[0]
+
+        self.assertEqual(len(packet), 16)
+        self.assertEqual(
+            packet[:5],
+            bytes((hp.RID_SHORT, hp.CMD_WRITE_DATA,
+                   0x58, 0x04, 8)))
+
+        self.assertEqual(
+            packet[8:16],
+            bytes.fromhex("80 cc 55 00 02 08 01 05"))
+
+    def test_led_speed_and_brightness_limits(self):
+        for speed, brightness, delay, level in (
+            (1, 0, 8, 0),
+            (4, 3, 5, 3),
+            (8, 5, 1, 5),
+            (0, -1, 8, 0),
+            (255, 255, 1, 5),
+        ):
+            with self.subTest(speed=speed, brightness=brightness):
+                packet = hp.build_led_packets(
+                    255, 0, 0, mode=4,
+                    brightness=brightness,
+                    speed=speed,
+                    color_source=3)[0]
+
+                self.assertEqual(packet[12], 4)
+                self.assertEqual(packet[13], delay)
+                self.assertEqual(packet[14], 3)
+                self.assertEqual(packet[15], level)
+
+    def test_led_reader_decodes_corrected_fields(self):
+        record = bytes.fromhex("80 cc 55 00 02 08 01 05")
+        device = hp.HoltekDevice(b"/dev/fake")
+
+        def read_memory(address, length):
+            self.assertEqual(address, 0x0458)
+            self.assertEqual(length, 8)
+            return record
+
+        device.read_memory = read_memory
+        led = device.read_led_settings(2)
+
+        self.assertEqual(
+            (led["r"], led["g"], led["b"]),
+            (204, 85, 0))
+        self.assertEqual(led["mode"], 2)
+        self.assertEqual(led["brightness"], 5)
+        self.assertEqual(led["speed"], 1)
+        self.assertEqual(led["color_source"], 1)
+        self.assertTrue(led["custom_lighting"])
+        self.assertEqual(led["raw"], record)
+
+    def test_led_writer_matches_packet_builder(self):
+        device = hp.HoltekDevice(b"/dev/fake")
+        writes = []
+
+        device.write_memory = lambda addr, data: writes.append(
+            (addr, bytes(data)))
+        device.commit_led = lambda: None
+        device.exit_write_mode = lambda: None
+        device.reset_device = lambda: None
+
+        device.write_led_settings(
+            204, 85, 0, mode=2, brightness=5,
+            speed=1, profile=2, color_source=1)
+
+        packet = hp.build_led_packets(
+            204, 85, 0, mode=2, brightness=5,
+            speed=1, profile=2, color_source=1)[0]
+
+        self.assertEqual(writes, [(0x0458, packet[8:16])])
+
 if __name__ == "__main__":
     unittest.main()

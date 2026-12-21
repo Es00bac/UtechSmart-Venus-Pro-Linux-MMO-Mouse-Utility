@@ -72,7 +72,7 @@ ADDR_DPI_PROFILE = [base + 0x04 for base in PROFILE_BASE_ADDRS]
 DPI_ENTRY_SIZE = 6  # bytes per DPI stage entry
 
 # Per-profile LED addresses (verified from device memory dump)
-# Format: [0x80, R, G, B, mode, brightness, speed, extra] = 8 bytes each
+# Format: [flags, R, G, B, mode, delay, color_source, brightness] = 8 bytes each
 # Factory defaults: profile 0=Red, 1=Blue, 2=Green, 3=Magenta, 4=Yellow
 ADDR_LED_PROFILE = [0x0448, 0x0450, 0x0458, 0x0460, 0x0468]
 
@@ -616,7 +616,7 @@ class HoltekDevice:
         """Read LED settings from the per-profile address.
 
         Per-profile LED at 0x0448 + profile * 8, format:
-        [0x80, R, G, B, mode, brightness, speed, extra]
+        [flags, R, G, B, mode, delay, color_source, brightness]
         """
         if profile < 0 or profile > 4:
             raise ValueError(f"Profile must be 0-4, got {profile}")
@@ -629,39 +629,50 @@ class HoltekDevice:
             'g': data[2],
             'b': data[3],
             'mode': data[4],
-            'brightness': data[5],
-            'speed': data[6],
+            'brightness': data[7],
+            'speed': 9 - max(1, min(8, data[5])),
+            'color_source': data[6],
+            'custom_lighting': bool(data[0] & 0x80),
             'raw': bytes(data),
         }
 
     def write_led_settings(self, r: int, g: int, b: int,
-                           mode: int = 3, brightness: int = 5,
-                           speed: int = 1, profile: int = 0) -> None:
+                           mode: int = 2, brightness: int = 5,
+                           speed: int = 4, profile: int = 0,
+                           color_source: int = 1) -> None:
         """Write LED configuration and commit to flash.
 
         Per-profile LED at 0x0448 + profile * 8 (8 bytes).
-        Format: [0x80, R, G, B, mode, brightness, speed, extra]
+        Format: [flags, R, G, B, mode, delay, color_source, brightness]
 
         Factory defaults per profile:
             0: Red (FF,00,00), 1: Blue (00,00,FF), 2: Green (00,FF,00),
             3: Magenta (FF,00,FF), 4: Yellow (FF,FF,00)
-            All with mode=3, brightness=5, speed=1, extra=3.
 
         Args:
             r, g, b: Color values (0-255).
-            mode: LED mode (factory default 3).
-            brightness: Brightness level (factory default 5).
-            speed: Animation speed (factory default 1).
+            mode: 0=Off, 1=Steady, 2=Breathing, 3=Rainbow, 4=Flashing.
+            brightness: Brightness level (0-5).
+            speed: Animation speed (1=slowest, 8=fastest).
             profile: Profile index (0-4).
+            color_source: 1=custom RGB, 2=fixed color, 3=color cycling.
         """
         if profile < 0 or profile > 4:
             raise ValueError(f"Profile must be 0-4, got {profile}")
 
         # Write per-profile LED at 0x0448 + profile * 8
         addr = ADDR_LED_PROFILE[profile]
-        led_data = bytes([0x80, r & 0xFF, g & 0xFF, b & 0xFF,
-                          mode & 0xFF, brightness & 0xFF,
-                          speed & 0xFF, 0x03])
+        delay = 9 - max(1, min(8, speed))
+        led_data = bytes([
+            0x80,
+            r & 0xFF,
+            g & 0xFF,
+            b & 0xFF,
+            mode & 0xFF,
+            delay,
+            color_source & 0xFF,
+            max(0, min(5, brightness)),
+        ])
         self.write_memory(addr, led_data)
 
         # Commit LED changes and reset so firmware reloads them
@@ -948,13 +959,14 @@ def build_dpi_packets(dpi_values: list[int], profile: int = 0,
     return packets
 
 
-def build_led_packets(r: int, g: int, b: int, mode: int = 3,
-                      brightness: int = 5, speed: int = 1,
-                      profile: int = 0) -> list[bytes]:
+def build_led_packets(r: int, g: int, b: int, mode: int = 2,
+                      brightness: int = 5, speed: int = 4,
+                      profile: int = 0,
+                      color_source: int = 1) -> list[bytes]:
     """Build packets to write LED configuration.
 
     Per-profile LED at 0x0448 + profile * 8, format:
-    [0x80, R, G, B, mode, brightness, speed, extra]
+    [flags, R, G, B, mode, delay, color_source, brightness]
 
     IMPORTANT: Caller must send F1 commit with category 0x08 (CTRL_COMMIT_LED)
     after sending these packets for the changes to take effect.
@@ -969,14 +981,14 @@ def build_led_packets(r: int, g: int, b: int, mode: int = 3,
         pkt[2] = addr & 0xFF
         pkt[3] = (addr >> 8) & 0xFF
         pkt[4] = 8  # 8 bytes
-        pkt[8] = 0x80  # LED enabled flag
+        pkt[8] = 0x80  # Custom lighting override
         pkt[9] = r & 0xFF
         pkt[10] = g & 0xFF
         pkt[11] = b & 0xFF
         pkt[12] = mode & 0xFF
-        pkt[13] = brightness & 0xFF
-        pkt[14] = speed & 0xFF
-        pkt[15] = 0x03  # extra byte (factory default)
+        pkt[13] = 9 - max(1, min(8, speed))
+        pkt[14] = color_source & 0xFF
+        pkt[15] = max(0, min(5, brightness))
         packets.append(bytes(pkt))
 
     return packets
