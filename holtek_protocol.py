@@ -55,10 +55,9 @@ CTRL_COMMIT = CTRL_COMMIT_BTN
 # -- Memory Addresses --
 # DPI summary region (status mirror, NOT used by firmware for active DPI)
 ADDR_DPI_SUMMARY     = 0x0020  # 10 bytes: mirrors DPI values (not authoritative)
-ADDR_DPI_STAGE       = 0x002C  # 2 bytes: [current_stage, 0x00]
 ADDR_LED_SETTINGS    = 0x0032  # 5 bytes: LED mode/color settings
 ADDR_LED_EXTRA       = 0x0038  # 3 bytes: additional LED config
-ADDR_ACTIVE_PROFILE  = 0x003D  # 1 byte: (value & 0x7F) = active profile index
+ADDR_ACTIVE_PROFILE = 0x002C  # 2 bytes: [active_profile_index, 0x00]
 
 # Profile base addresses
 PROFILE_BASE_ADDRS = [0x0040, 0x0100, 0x01B0, 0x0260, 0x0310]
@@ -504,7 +503,7 @@ class HoltekDevice:
     def read_active_profile(self) -> int:
         """Read the active profile index (0-4)."""
         data = self.read_memory(ADDR_ACTIVE_PROFILE, 1)
-        return data[0] & 0x7F
+        return data[0]
 
     def read_dpi_profile(self, profile: int = 0) -> dict:
         """Read DPI values, color indices, and current stage for a profile.
@@ -601,14 +600,20 @@ class HoltekDevice:
         self.exit_write_mode()
         self.reset_device()
 
-    def set_current_dpi_stage(self, stage: int) -> None:
-        """Set the active DPI stage index.
+    def set_active_profile(self, profile: int) -> None:
+        """Activate a profile (0-4) and reset the device.
 
-        Writes to address 0x002C and commits with F1 enter-write (0x01).
+        The HID handle becomes invalid after reset.
+        Caller must close and reopen the device.
         """
-        self.write_memory(ADDR_DPI_STAGE, bytes([stage, 0x00]))
+        if not 0 <= profile <= 4:
+            raise ValueError(f"Profile must be 0-4, got {profile}")
+
+        self.write_memory(ADDR_ACTIVE_PROFILE, bytes([profile, 0x00]))
         self.send_feature(CTRL_ENTER_WRITE.ljust(16, b'\x00'))
         time.sleep(0.01)
+        self.exit_write_mode()
+        self.reset_device()
 
     # -- LED Methods (corrected from binary analysis) --
 

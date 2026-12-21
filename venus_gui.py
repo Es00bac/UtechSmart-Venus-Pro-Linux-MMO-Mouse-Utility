@@ -244,6 +244,20 @@ class MainWindow(QtWidgets.QMainWindow):
         self.profile_combo.currentIndexChanged.connect(self._on_profile_changed)
         layout.addWidget(self.profile_combo)
 
+        self.activate_profile_button = QtWidgets.QPushButton("Activate Profile")
+        self.activate_profile_button.setToolTip(
+            "Activate the selected profile on the mouse. "
+            "The device will briefly reconnect."
+        )
+        self.activate_profile_button.setVisible(False)
+        self.activate_profile_button.setEnabled(False)
+        self.activate_profile_button.clicked.connect(self._activate_profile)
+        layout.addWidget(self.activate_profile_button)
+
+        self.active_profile_label = QtWidgets.QLabel("Active: Unknown")
+        self.active_profile_label.setVisible(False)
+        layout.addWidget(self.active_profile_label)
+
         # Reclaim button (for busy devices)
         self.reclaim_button = QtWidgets.QPushButton("⚡ Reclaim Device")
         self.reclaim_button.setToolTip("Attempts to reclaim the device from Wine/VM by re-attaching host drivers.")
@@ -2413,6 +2427,12 @@ class MainWindow(QtWidgets.QMainWindow):
             is_holtek = self.device_type == 'holtek'
             self.profile_label.setVisible(is_holtek)
             self.profile_combo.setVisible(is_holtek)
+            self.activate_profile_button.setVisible(is_holtek)
+            self.activate_profile_button.setEnabled(
+                is_holtek and not info.access_error
+            )
+            self.active_profile_label.setVisible(is_holtek)
+            self.active_profile_label.setText("Active: Unknown")
 
             # Guard macro tab for Holtek
             self._update_macro_tab_availability()
@@ -2434,6 +2454,8 @@ class MainWindow(QtWidgets.QMainWindow):
         else:
             self._log("Connect: No devices found.")
             self.status_label.setText("No device found")
+            self.activate_profile_button.setEnabled(False)
+            self.active_profile_label.setText("Active: Unknown")
             self._request_battery_refresh()
 
     def _auto_connect(self) -> None:
@@ -3204,7 +3226,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.holtek_profile = self.profile_combo.currentData()
         if self.holtek_profile is None:
             self.holtek_profile = 0
-        self._log(f"Profile switched to {self.holtek_profile + 1}")
+        self._log(f"Editing Profile {self.holtek_profile + 1}")
 
         # Discard any staged changes (they belong to the previous profile)
         if self.staging_manager.has_changes():
@@ -3214,6 +3236,79 @@ class MainWindow(QtWidgets.QMainWindow):
         # Re-read settings from device for the newly selected profile
         if self.device_path and self.device_type == 'holtek':
             self._read_settings_holtek(silent=True)
+
+    def _activate_profile(self) -> None:
+        """Activate the selected Holtek profile on the device."""
+        if not self.device_path or self.device_type != 'holtek':
+            return
+
+        profile = self.profile_combo.currentData()
+        if profile is None or not 0 <= profile <= 4:
+            return
+
+        if self.staging_manager.has_changes():
+            QtWidgets.QMessageBox.warning(
+                self, "Pending Changes",
+                "Apply or discard staged changes before activating a profile."
+            )
+            return
+
+        self.setEnabled(False)
+        self.active_profile_label.setText("Active: Switching...")
+        device = None
+
+        try:
+            device = hp.HoltekDevice(self.device_path)
+            device.open()
+
+            if device.read_active_profile() != profile:
+                self._log(f"Activating Profile {profile + 1}...")
+                device.set_active_profile(profile)
+                device.close()
+                device = None
+
+                self.device_path = None
+                self._holtek_reconnect()
+
+                if not self.device_path:
+                    raise RuntimeError("Device did not reconnect")
+
+            else:
+                device.close()
+                device = None
+
+            # Verify the actual active profile after reconnect
+            device = hp.HoltekDevice(self.device_path)
+            device.open()
+            active = device.read_active_profile()
+            device.close()
+            device = None
+
+            if active != profile:
+                raise RuntimeError(
+                    f"Requested Profile {profile + 1}, "
+                    f"but device reports Profile {active + 1}"
+                )
+
+            self._read_settings_holtek(
+                silent=True, use_active_profile=True
+            )
+            self._log(f"Profile {profile + 1} activated")
+
+        except Exception as e:
+            self.active_profile_label.setText("Active: Unknown")
+            self._log(f"Profile activation failed: {e}")
+            QtWidgets.QMessageBox.critical(
+                self, "Profile Activation Error", str(e)
+            )
+
+        finally:
+            if device is not None:
+                device.close()
+            self.setEnabled(True)
+            self.activate_profile_button.setEnabled(
+                bool(self.device_path)
+            )
 
     def _holtek_reconnect(self) -> None:
         """Wait for Holtek device to reconnect after reset and update path.
@@ -3686,6 +3781,13 @@ class MainWindow(QtWidgets.QMainWindow):
 
             config = hp.read_all_config(
                 device, profile=None if use_active_profile else profile)
+
+            active = int(config.get("active_profile", -1))
+            self.active_profile_label.setText(
+                f"Active: Profile {active + 1}"
+                if 0 <= active <= 4 else "Active: Unknown"
+            )
+
             if use_active_profile:
                 profile = max(0, min(4, int(config.get("active_profile", 0))))
                 self.holtek_profile = profile
