@@ -377,6 +377,7 @@ class MainWindow(QtWidgets.QMainWindow):
         self.special_key_combo = QtWidgets.QComboBox()
         self.special_key_combo.addItem("Select special key...", None)
         self.special_key_names = [
+            "Tab",
             "F13", "F14", "F15", "F16", "F17", "F18", "F19", "F20", "F21", "F22", "F23", "F24",
             "PrintScreen", "ScrollLock", "Pause", "Insert", "Home", "PageUp", "Delete", "End", "PageDown",
             "NumLock", "Menu",
